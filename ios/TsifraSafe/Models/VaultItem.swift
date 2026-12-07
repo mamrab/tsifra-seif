@@ -1,161 +1,123 @@
 import Foundation
 
-public enum VaultItemType: String, Codable, CaseIterable, Identifiable {
-    case password = "password"
-    case cryptoWallet = "cryptoWallet"
-    case secureNote = "secureNote"
-    case paymentCard = "paymentCard"
-    case serverKey = "serverKey"
+enum VaultItemType: String, Codable, CaseIterable, Identifiable {
+    case password, cryptoWallet, secureNote, paymentCard, serverKey
 
-    public var id: String { rawValue }
+    var id: String { rawValue }
 
-    public var title: String {
+    var title: String {
         switch self {
-        case .password: return "Пароль"
-        case .cryptoWallet: return "Крипто"
-        case .secureNote: return "Заметка"
-        case .paymentCard: return "Карта"
-        case .serverKey: return "Ключ / API"
+        case .password: "Пароль"
+        case .cryptoWallet: "Криптокошелёк"
+        case .secureNote: "Заметка"
+        case .paymentCard: "Карта"
+        case .serverKey: "Ключ / API"
         }
     }
 
-    public var systemIcon: String {
+    var icon: String {
         switch self {
-        case .password: return "key.fill"
-        case .cryptoWallet: return "bitcoinsign.circle.fill"
-        case .secureNote: return "note.text"
-        case .paymentCard: return "creditcard.fill"
-        case .serverKey: return "server.rack"
+        case .password: "key.fill"
+        case .cryptoWallet: "bitcoinsign"
+        case .secureNote: "note.text"
+        case .paymentCard: "creditcard.fill"
+        case .serverKey: "server.rack"
+        }
+    }
+
+    /// У этих типов есть логин и секрет (пароль, PIN карты, API-ключ)
+    var hasLogin: Bool {
+        self == .password || self == .paymentCard || self == .serverKey
+    }
+
+    /// Подписи полей «логин» и «секрет» для этого типа
+    var fieldNames: (login: String, secret: String) {
+        switch self {
+        case .paymentCard: ("Номер карты", "PIN / CVV")
+        case .serverKey: ("Сервер или сервис", "Ключ")
+        default: ("Логин или email", "Пароль")
         }
     }
 }
 
-public struct CryptoWalletData: Codable, Equatable, Hashable {
-    public var network: String
-    public var wordCount: Int
-    public var words: [String]
-    public var privateKey: String?
-    public var address: String?
-    public var derivationPath: String?
-    public var passphrase: String?
-    public var rpcUrl: String?
-    public var chainId: String?
-    public var walletApp: String?
+struct CryptoWalletData: Codable, Hashable {
+    var network = "Ethereum"
+    var address: String?
+    var words: [String] = []
+    var privateKey: String?
+    var passphrase: String?
 
-    public init(
-        network: String = "Ethereum / EVM",
-        wordCount: Int = 12,
-        words: [String] = Array(repeating: "", count: 12),
-        privateKey: String? = nil,
-        address: String? = nil,
-        derivationPath: String? = "m/44'/60'/0'/0/0",
-        passphrase: String? = nil,
-        rpcUrl: String? = "https://eth.llamarpc.com",
-        chainId: String? = "1",
-        walletApp: String? = "MetaMask / Rabby"
-    ) {
-        self.network = network
-        self.wordCount = wordCount
-        self.words = words
-        self.privateKey = privateKey
-        self.address = address
-        self.derivationPath = derivationPath
-        self.passphrase = passphrase
-        self.rpcUrl = rpcUrl
-        self.chainId = chainId
-        self.walletApp = walletApp
+    /// Старые версии хранили пустые ячейки — их не считаем
+    var filledWords: [String] { words.filter { !$0.isEmpty } }
+}
+
+struct VaultItem: Identifiable, Codable, Hashable {
+    var id = UUID().uuidString
+    var title = ""
+    var itemType = VaultItemType.password
+    var username: String?
+    var password: String?
+    var url: String?
+    var notes: String?
+    var favorite = false
+    var cryptoData: CryptoWalletData?
+    var createdAt = Date()
+    var updatedAt = Date()
+}
+
+struct VaultSettings: Codable, Equatable {
+    /// Через сколько минут в фоне закрывать сейф (0 — сразу)
+    var autoLockMinutes = 0
+    /// Через сколько секунд стирать скопированное из буфера обмена
+    var clipboardClearSeconds = 30
+}
+
+/// Всё, что лежит внутри зашифрованного файла
+struct VaultData: Codable {
+    var items: [VaultItem] = []
+    var settings = VaultSettings()
+}
+
+extension VaultItem {
+    /// Вторая строка в списке
+    var subtitle: String {
+        switch itemType {
+        case .cryptoWallet: cryptoData?.network ?? ""
+        case .secureNote: notes?.components(separatedBy: .newlines).first ?? ""
+        default: username ?? ""
+        }
     }
-}
 
-public struct CustomField: Identifiable, Codable, Equatable, Hashable {
-    public var id: String
-    public var label: String
-    public var value: String
-    public var isSecret: Bool
-
-    public init(id: String = UUID().uuidString, label: String, value: String, isSecret: Bool = false) {
-        self.id = id
-        self.label = label
-        self.value = value
-        self.isSecret = isSecret
+    /// Что копировать быстрым действием: пароль, seed-фраза или приватный ключ
+    var secret: String? {
+        var value = password
+        if itemType == .cryptoWallet, let wallet = cryptoData {
+            value = wallet.filledWords.isEmpty ? wallet.privateKey : wallet.filledWords.joined(separator: " ")
+        }
+        return value?.isEmpty == false ? value : nil
     }
-}
 
-public struct VaultItem: Identifiable, Codable, Equatable, Hashable {
-    public var id: String
-    public var title: String
-    public var itemType: VaultItemType
-    public var username: String?
-    public var password: String?
-    public var url: String?
-    public var notes: String?
-    public var category: String
-    public var tags: [String]
-    public var favorite: Bool
-    public var customFields: [CustomField]
-    public var cryptoData: CryptoWalletData?
-    public var createdAt: Date
-    public var updatedAt: Date
-
-    public init(
-        id: String = UUID().uuidString,
-        title: String,
-        itemType: VaultItemType = .password,
-        username: String? = nil,
-        password: String? = nil,
-        url: String? = nil,
-        notes: String? = nil,
-        category: String = "Общие",
-        tags: [String] = [],
-        favorite: Bool = false,
-        customFields: [CustomField] = [],
-        cryptoData: CryptoWalletData? = nil,
-        createdAt: Date = Date(),
-        updatedAt: Date = Date()
-    ) {
-        self.id = id
-        self.title = title
-        self.itemType = itemType
-        self.username = username
-        self.password = password
-        self.url = url
-        self.notes = notes
-        self.category = category
-        self.tags = tags
-        self.favorite = favorite
-        self.customFields = customFields
-        self.cryptoData = cryptoData
-        self.createdAt = createdAt
-        self.updatedAt = updatedAt
+    /// Подсказки о незаполненных или слабых полях
+    var problems: [String] {
+        var list: [String] = []
+        if itemType == .cryptoWallet {
+            let wordCount = cryptoData?.filledWords.count ?? 0
+            let hasKey = !(cryptoData?.privateKey ?? "").isEmpty
+            if wordCount == 0 && !hasKey {
+                list.append("Нет ни seed-фразы, ни приватного ключа")
+            }
+            if wordCount > 0 && ![12, 15, 18, 21, 24].contains(wordCount) {
+                list.append("В seed-фразе \(wordCount) слов, обычно их 12, 15, 18, 21 или 24")
+            }
+        }
+        if itemType.hasLogin {
+            let length = password?.count ?? 0
+            if length == 0 {
+                list.append("\(itemType.fieldNames.secret): поле пустое")
+            } else if itemType == .password && length < 12 {
+                list.append("Пароль короче 12 символов")
+            }
+        }
+        return list
     }
-}
-
-public struct VaultSettings: Codable, Equatable {
-    public var autoLockMinutes: Int
-    public var lockOnBackground: Bool
-    public var biometricsEnabled: Bool
-    public var clipboardClearSeconds: Int
-
-    public static let `default` = VaultSettings(
-        autoLockMinutes: 5,
-        lockOnBackground: true,
-        biometricsEnabled: true,
-        clipboardClearSeconds: 30
-    )
-}
-
-public struct VaultData: Codable {
-    public var version: Int
-    public var items: [VaultItem]
-    public var categories: [String]
-    public var settings: VaultSettings
-    public var updatedAt: Date
-
-    public static let `default` = VaultData(
-        version: 2,
-        items: [],
-        categories: ["Общие", "Крипта", "Финансы", "Работа", "Личное"],
-        settings: .default,
-        updatedAt: Date()
-    )
 }

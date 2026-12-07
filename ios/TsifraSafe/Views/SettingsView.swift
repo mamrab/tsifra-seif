@@ -1,159 +1,77 @@
 import SwiftUI
-#if canImport(UIKit)
-import UIKit
-#endif
+import UniformTypeIdentifiers
 
-public struct SettingsView: View {
+struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
-    @ObservedObject var vaultService: CryptoVaultService
+    @ObservedObject var vault: CryptoVaultService
 
-    @State private var biometricsEnabled: Bool
-    @State private var lockOnBackground: Bool
-    @State private var autoLockMinutes: Int
+    @State private var settings: VaultSettings
+    @State private var biometricsOn = BiometricUnlock.isEnabled
+    @State private var showImporter = false
+    @State private var importedFile: Data?
+    @State private var confirmReset = false
+    @State private var alertText: String?
 
-    @State private var isShareSheetPresented: Bool = false
-    @State private var backupDataToShare: Data?
-    @State private var isFileImporterPresented: Bool = false
-    @State private var alertMessage: String?
-    @State private var showAlert: Bool = false
+    // Один запрос пароля на три случая
+    enum PasswordRequest { case enableBiometrics, importBackup, changePassword }
+    @State private var request = PasswordRequest.enableBiometrics
+    @State private var showPasswordRequest = false
+    @State private var passwordInput = ""
+    @State private var passwordRepeat = ""
 
-    public init(vaultService: CryptoVaultService) {
-        self.vaultService = vaultService
-        let settings = vaultService.vaultData.settings
-        _biometricsEnabled = State(initialValue: settings.biometricsEnabled)
-        _lockOnBackground = State(initialValue: settings.lockOnBackground)
-        _autoLockMinutes = State(initialValue: settings.autoLockMinutes)
+    init(vault: CryptoVaultService) {
+        self.vault = vault
+        _settings = State(initialValue: vault.data.settings)
     }
 
-    public var body: some View {
+    var body: some View {
         NavigationStack {
-            ZStack {
-                LiquidGlassBackground()
-
-                ScrollView {
-                    VStack(spacing: 20) {
-                        // Section 1: Biometrics & Security (Classic Apple Inset Grouped)
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("АВТОРИЗАЦИЯ И БЕЗОПАСНОСТЬ")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundColor(.white.opacity(0.55))
-                                .padding(.horizontal, 4)
-
-                            VStack(spacing: 14) {
-                                HStack(spacing: 12) {
-                                    AppleSquircleIcon(icon: BiometricsService.shared.biometricType.systemIcon, gradientColors: [Color.appleGreen, Color.emeraldAccent], size: 30)
-                                    Text(BiometricsService.shared.biometricType.title)
-                                        .font(.system(size: 15, weight: .medium))
-                                        .foregroundColor(.white)
-                                    Spacer()
-                                    Toggle("", isOn: $biometricsEnabled)
-                                        .tint(Color.appleBlue)
-                                        .onChange(of: biometricsEnabled) { saveSettings() }
-                                }
-
-                                Divider().background(Color.white.opacity(0.08))
-
-                                HStack(spacing: 12) {
-                                    AppleSquircleIcon(icon: "app.badge.checkmark", gradientColors: [Color.appleBlue, Color.cyanAccent], size: 30)
-                                    Text("Блокировка при сворачивании")
-                                        .font(.system(size: 15, weight: .medium))
-                                        .foregroundColor(.white)
-                                    Spacer()
-                                    Toggle("", isOn: $lockOnBackground)
-                                        .tint(Color.appleBlue)
-                                        .onChange(of: lockOnBackground) { saveSettings() }
-                                }
-
-                                Divider().background(Color.white.opacity(0.08))
-
-                                HStack(spacing: 12) {
-                                    AppleSquircleIcon(icon: "clock.fill", gradientColors: [Color.appleOrange, Color.appleYellow], size: 30)
-                                    Text("Автоблокировка")
-                                        .font(.system(size: 15, weight: .medium))
-                                        .foregroundColor(.white)
-                                    Spacer()
-                                    Picker("", selection: $autoLockMinutes) {
-                                        Text("1 мин").tag(1)
-                                        Text("5 мин").tag(5)
-                                        Text("15 мин").tag(15)
-                                        Text("Никогда").tag(0)
-                                    }
-                                    .pickerStyle(.menu)
-                                    .tint(.white.opacity(0.8))
-                                    .onChange(of: autoLockMinutes) { saveSettings() }
+            Form {
+                Section("Безопасность") {
+                    if BiometricUnlock.isAvailable {
+                        Toggle(BiometricUnlock.kind.name, isOn: Binding(
+                            get: { biometricsOn },
+                            set: { on in
+                                if on {
+                                    ask(.enableBiometrics)
+                                } else {
+                                    BiometricUnlock.disable()
+                                    biometricsOn = false
                                 }
                             }
-                            .padding(16)
-                            .liquidGlassCard(cornerRadius: 20)
-                        }
-
-                        // Section 2: Backup & Export
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("РЕЗЕРВНОЕ КОПИРОВАНИЕ")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundColor(.white.opacity(0.55))
-                                .padding(.horizontal, 4)
-
-                            VStack(spacing: 14) {
-                                Button(action: exportBackup) {
-                                    HStack(spacing: 12) {
-                                        AppleSquircleIcon(icon: "square.and.arrow.up.fill", gradientColors: [Color.appleBlue, Color.cyanAccent], size: 30)
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text("Экспорт зашифрованного сейфа")
-                                                .foregroundColor(.white)
-                                                .font(.system(size: 15, weight: .medium))
-                                            Text("Файл защищен AES-GCM 256-bit")
-                                                .font(.system(size: 11))
-                                                .foregroundColor(.white.opacity(0.5))
-                                        }
-                                        Spacer()
-                                        Image(systemName: "chevron.right")
-                                            .font(.system(size: 12, weight: .semibold))
-                                            .foregroundColor(.white.opacity(0.3))
-                                    }
-                                }
-
-                                Divider().background(Color.white.opacity(0.08))
-
-                                Button(action: { isFileImporterPresented = true }) {
-                                    HStack(spacing: 12) {
-                                        AppleSquircleIcon(icon: "square.and.arrow.down.fill", gradientColors: [Color.appleIndigo, Color.purpleAccent], size: 30)
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text("Импорт из файла .tsvault")
-                                                .foregroundColor(.white)
-                                                .font(.system(size: 15, weight: .medium))
-                                            Text("Восстановление базы записей")
-                                                .font(.system(size: 11))
-                                                .foregroundColor(.white.opacity(0.5))
-                                        }
-                                        Spacer()
-                                        Image(systemName: "chevron.right")
-                                            .font(.system(size: 12, weight: .semibold))
-                                            .foregroundColor(.white.opacity(0.3))
-                                    }
-                                }
-                            }
-                            .padding(16)
-                            .liquidGlassCard(cornerRadius: 20)
-                        }
-
-                        // Section 3: App Info & Architecture
-                        VStack(spacing: 8) {
-                            Text("Цифра-Сейф")
-                                .font(.system(size: 16, weight: .bold, design: .rounded))
-                                .foregroundColor(.white)
-                            Text("Версия 1.0 (iOS 27 Liquid Glass)")
-                                .font(.system(size: 12))
-                                .foregroundColor(.white.opacity(0.5))
-                            Text("Apple CryptoKit • Zero-Knowledge • 100% Локально")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundColor(Color.cyanAccent)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(20)
-                        .liquidGlassCard(cornerRadius: 18)
+                        ))
                     }
-                    .padding(20)
+                    Picker("Автоблокировка", selection: $settings.autoLockMinutes) {
+                        Text("Сразу").tag(0)
+                        Text("1 мин").tag(1)
+                        Text("5 мин").tag(5)
+                        Text("15 мин").tag(15)
+                    }
+                    Picker("Очищать буфер через", selection: $settings.clipboardClearSeconds) {
+                        Text("30 сек").tag(30)
+                        Text("1 мин").tag(60)
+                        Text("2 мин").tag(120)
+                    }
+                    Button("Сменить мастер-пароль") { ask(.changePassword) }
+                }
+
+                Section {
+                    ShareLink(item: vault.fileURL) {
+                        Label("Экспорт", systemImage: "square.and.arrow.up")
+                    }
+                    Button {
+                        showImporter = true
+                    } label: {
+                        Label("Импорт", systemImage: "square.and.arrow.down")
+                    }
+                } header: {
+                    Text("Резервная копия")
+                } footer: {
+                    Text("Файл зашифрован мастер-паролем. Импорт заменяет текущие записи.")
+                }
+
+                Section {
+                    Button("Удалить сейф", role: .destructive) { confirmReset = true }
                 }
             }
             .navigationTitle("Настройки")
@@ -161,82 +79,85 @@ public struct SettingsView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Готово") { dismiss() }
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundColor(.white)
                 }
             }
-            .sheet(isPresented: $isShareSheetPresented) {
-                if let data = backupDataToShare {
-                    ShareSheet(activityItems: [data])
+            .onChange(of: settings) { _, newValue in
+                do {
+                    try vault.updateSettings(newValue)
+                } catch {
+                    alertText = error.localizedDescription
                 }
             }
-            .fileImporter(
-                isPresented: $isFileImporterPresented,
-                allowedContentTypes: [.data],
-                allowsMultipleSelection: false
-            ) { result in
-                switch result {
-                case .success(let urls):
-                    if let selectedURL = urls.first {
-                        importBackup(from: selectedURL)
-                    }
-                case .failure(let err):
-                    alertMessage = err.localizedDescription
-                    showAlert = true
+            .fileImporter(isPresented: $showImporter, allowedContentTypes: [.data]) { result in
+                do {
+                    let url = try result.get()
+                    let hasAccess = url.startAccessingSecurityScopedResource()
+                    defer { if hasAccess { url.stopAccessingSecurityScopedResource() } }
+                    importedFile = try Data(contentsOf: url)
+                    ask(.importBackup)
+                } catch {
+                    alertText = error.localizedDescription
                 }
             }
-            .alert("Уведомление", isPresented: $showAlert) {
-                Button("ОК", role: .cancel) {}
+            .alert(requestTitle, isPresented: $showPasswordRequest) {
+                SecureField("Пароль", text: $passwordInput)
+                if request == .changePassword {
+                    SecureField("Повторите пароль", text: $passwordRepeat)
+                }
+                Button("Отмена", role: .cancel) {}
+                Button("OK") { Task { await handlePassword() } }
+            }
+            .confirmationDialog("Удалить сейф?", isPresented: $confirmReset, titleVisibility: .visible) {
+                Button("Удалить все записи", role: .destructive) { vault.reset() }
             } message: {
-                Text(alertMessage ?? "")
+                Text("Записи будут стёрты с этого iPhone без возможности восстановления.")
             }
+            .messageAlert($alertText)
         }
     }
 
-    private func saveSettings() {
-        let updated = VaultSettings(
-            autoLockMinutes: autoLockMinutes,
-            lockOnBackground: lockOnBackground,
-            biometricsEnabled: biometricsEnabled,
-            clipboardClearSeconds: vaultService.vaultData.settings.clipboardClearSeconds
-        )
-        try? vaultService.updateSettings(updated)
-    }
-
-    private func exportBackup() {
-        guard let data = try? vaultService.exportEncryptedBackup() else {
-            alertMessage = "Сейф заблокирован. Разблокируйте хранилище перед экспортом."
-            showAlert = true
-            return
+    private var requestTitle: String {
+        switch request {
+        case .enableBiometrics: "Введите мастер-пароль"
+        case .importBackup: "Пароль от резервной копии"
+        case .changePassword: "Новый мастер-пароль"
         }
-        self.backupDataToShare = data
-        self.isShareSheetPresented = true
     }
 
-    private func importBackup(from url: URL) {
+    private func ask(_ newRequest: PasswordRequest) {
+        request = newRequest
+        passwordInput = ""
+        passwordRepeat = ""
+        showPasswordRequest = true
+    }
+
+    private func handlePassword() async {
+        let password = passwordInput
         do {
-            let accessing = url.startAccessingSecurityScopedResource()
-            defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-            let data = try Data(contentsOf: url)
-            try vaultService.importEncryptedBackup(data: data)
-            alertMessage = "Резервная копия успешно импортирована!"
-            showAlert = true
+            switch request {
+            case .enableBiometrics:
+                guard await vault.isCorrect(password) else { throw VaultError.wrongPassword }
+                biometricsOn = BiometricUnlock.enable(password: password)
+
+            case .importBackup:
+                guard let file = importedFile else { return }
+                try await vault.importBackup(file, password: password)
+                importedFile = nil
+                settings = vault.data.settings
+                BiometricUnlock.disable()   // у копии может быть другой пароль
+                biometricsOn = false
+                alertText = "Резервная копия восстановлена"
+
+            case .changePassword:
+                guard password.count >= 8 else { alertText = "Минимум 8 символов"; return }
+                guard password == passwordRepeat else { alertText = "Пароли не совпадают"; return }
+                try await vault.changePassword(to: password)
+                BiometricUnlock.disable()
+                biometricsOn = false
+                alertText = "Пароль изменён"
+            }
         } catch {
-            alertMessage = "Ошибка импорта: \(error.localizedDescription)"
-            showAlert = true
+            alertText = error.localizedDescription
         }
     }
 }
-
-#if canImport(UIKit)
-struct ShareSheet: UIViewControllerRepresentable {
-    var activityItems: [Any]
-    var applicationActivities: [UIActivity]? = nil
-
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: activityItems, applicationActivities: applicationActivities)
-    }
-
-    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
-}
-#endif

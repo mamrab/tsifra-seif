@@ -10,9 +10,9 @@
 		A10000012C12345600000001 /* TsifraSafeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000012C12345600000001 /* TsifraSafeApp.swift */; };
 		A10000022C12345600000002 /* VaultItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000022C12345600000002 /* VaultItem.swift */; };
 		A10000032C12345600000003 /* CryptoVaultService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000032C12345600000003 /* CryptoVaultService.swift */; };
-		A10000042C12345600000004 /* BiometricsService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000042C12345600000004 /* BiometricsService.swift */; };
+		A10000042C12345600000004 /* BiometricUnlock.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000042C12345600000004 /* BiometricUnlock.swift */; };
 		A10000052C12345600000005 /* PasswordGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000052C12345600000005 /* PasswordGenerator.swift */; };
-		A10000062C12345600000006 /* LiquidGlass.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000062C12345600000006 /* LiquidGlass.swift */; };
+		A10000062C12345600000006 /* Helpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000062C12345600000006 /* Helpers.swift */; };
 		A10000072C12345600000007 /* LockView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000072C12345600000007 /* LockView.swift */; };
 		A10000082C12345600000008 /* DashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000082C12345600000008 /* DashboardView.swift */; };
 		A10000092C12345600000009 /* ItemDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000092C12345600000009 /* ItemDetailView.swift */; };
@@ -25,9 +25,9 @@
 		B10000012C12345600000001 /* TsifraSafeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TsifraSafeApp.swift; sourceTree = "<group>"; };
 		B10000022C12345600000002 /* VaultItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultItem.swift; sourceTree = "<group>"; };
 		B10000032C12345600000003 /* CryptoVaultService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CryptoVaultService.swift; sourceTree = "<group>"; };
-		B10000042C12345600000004 /* BiometricsService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BiometricsService.swift; sourceTree = "<group>"; };
+		B10000042C12345600000004 /* BiometricUnlock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BiometricUnlock.swift; sourceTree = "<group>"; };
 		B10000052C12345600000005 /* PasswordGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasswordGenerator.swift; sourceTree = "<group>"; };
-		B10000062C12345600000006 /* LiquidGlass.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiquidGlass.swift; sourceTree = "<group>"; };
+		B10000062C12345600000006 /* Helpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Helpers.swift; sourceTree = "<group>"; };
 		B10000072C12345600000007 /* LockView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LockView.swift; sourceTree = "<group>"; };
 		B10000082C12345600000008 /* DashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardView.swift; sourceTree = "<group>"; };
 		B10000092C12345600000009 /* ItemDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ItemDetailView.swift; sourceTree = "<group>"; };
@@ -88,7 +88,7 @@
 			isa = PBXGroup;
 			children = (
 				B10000032C12345600000003 /* CryptoVaultService.swift */,
-				B10000042C12345600000004 /* BiometricsService.swift */,
+				B10000042C12345600000004 /* BiometricUnlock.swift */,
 				B10000052C12345600000005 /* PasswordGenerator.swift */,
 			);
 			path = Services;
@@ -97,7 +97,7 @@
 		E10000062C12345600000006 /* Components */ = {
 			isa = PBXGroup;
 			children = (
-				B10000062C12345600000006 /* LiquidGlass.swift */,
+				B10000062C12345600000006 /* Helpers.swift */,
 			);
 			path = Components;
 			sourceTree = "<group>";
@@ -174,9 +174,9 @@
 				A10000012C12345600000001 /* TsifraSafeApp.swift in Sources */,
 				A10000022C12345600000002 /* VaultItem.swift in Sources */,
 				A10000032C12345600000003 /* CryptoVaultService.swift in Sources */,
-				A10000042C12345600000004 /* BiometricsService.swift in Sources */,
+				A10000042C12345600000004 /* BiometricUnlock.swift in Sources */,
 				A10000052C12345600000005 /* PasswordGenerator.swift in Sources */,
-				A10000062C12345600000006 /* LiquidGlass.swift in Sources */,
+				A10000062C12345600000006 /* Helpers.swift in Sources */,
 				A10000072C12345600000007 /* LockView.swift in Sources */,
 				A10000082C12345600000008 /* DashboardView.swift in Sources */,
 				A10000092C12345600000009 /* ItemDetailView.swift in Sources */,

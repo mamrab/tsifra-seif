@@ -1,39 +1,26 @@
-# Цифра-Сейф для iPhone 📱
+# Цифра-Сейф
 
-Автономное офлайн Zero-Knowledge хранилище паролей, Seed-фраз и приватных ключей для iOS с дизайном **Liquid Glass**.
+Офлайн-хранилище паролей, seed-фраз и приватных ключей для iPhone. SwiftUI, iOS 17+, без сторонних библиотек.
 
-## Особенности
+## Как устроено
 
-- 🔒 **100% Офлайн и Zero-Knowledge**: Данные шифруются на устройстве с использованием Apple CryptoKit (AES-256-GCM + HKDF-SHA256).
-- 🧬 **Поддержка Web3 & Crypto**:
-  - Хранение мнемонических фраз BIP-39 (12, 18, 24 слова).
-  - Безопасное хранение приватных ключей, адресов, RPC и сетей.
-- 💎 **Apple iOS 27 Liquid Glass**:
-  - Аппаратное размытие `.ultraThinMaterial`.
-  - Тактильные стеклянные клавиши PIN-пада (`LiquidGlassKeypadButton`).
-  - Многослойная рефракция света, световые фаски (Specular Bevels) и кромка свечения.
-- ⚡ **Face ID / Touch ID**: Быстрая разблокировка через LocalAuthentication с безопасным сохранением в Keychain.
-- 💡 **Ассистент забытых данных**: Автоматический аудит пустых полей, неполных Seed-фраз и слабых паролей.
-- 🛠 **Встроенный генератор паролей**: Настраиваемый генератор паролей, фраз и PIN-кодов с расчетом энтропии.
+| Файл | Что делает |
+|---|---|
+| `Models/VaultItem.swift` | Модели: запись, кошелёк, настройки. Проверка «что не заполнено» (`problems`) |
+| `Services/CryptoVaultService.swift` | Шифрование и хранение. Весь сейф лежит в одном файле `vault.enc` |
+| `Services/BiometricUnlock.swift` | Face ID / Touch ID через Keychain |
+| `Services/PasswordGenerator.swift` | Генератор паролей и оценка стойкости |
+| `Components/Helpers.swift` | Буфер обмена с автоочисткой, поле секрета, мелкие расширения |
+| `Views/*` | Экраны: вход, список, запись, генератор, настройки |
 
-## Структура проекта
+## Безопасность
 
-```
-ios/
-├── TsifraSafe/
-│   ├── Components/       # Компоненты жидкого стекла (LiquidGlass.swift)
-│   ├── Models/           # Модели данных (VaultItem.swift)
-│   ├── Services/         # Криптография (CryptoVaultService), биометрия, генератор
-│   ├── Views/            # SwiftUI-экраны (LockView, DashboardView, ItemDetailView, etc.)
-│   ├── Info.plist
-│   └── TsifraSafeApp.swift
-└── TsifraSafe.xcodeproj/ # Проект Xcode для iPhone
-```
+- Ключ получается из мастер-пароля через **PBKDF2-SHA256, 600 000 раундов**, со случайной солью. Сам пароль нигде не сохраняется.
+- Данные шифруются **AES-256-GCM** (CryptoKit). Файл: `"TSF2"` + соль 16 байт + nonce + шифротекст + тег.
+- Для Face ID пароль лежит в Keychain с флагом `.biometryCurrentSet`: iOS отдаёт его только после биометрии.
+- Скопированное видно только на этом устройстве (без Universal Clipboard) и стирается через 30 с – 2 мин.
+- Автоблокировка в фоне, экран скрывается в переключателе приложений.
 
-## Сборка и запуск
+## Сборка
 
-1. Откройте `ios/TsifraSafe.xcodeproj` в Xcode 15 или 16.
-2. Выберите целевое устройство: **Любой iPhone** или симулятор iPhone 15/16 Pro.
-3. Нажмите `Cmd + R` для запуска.
-
-Сборка `.ipa` артефакта автоматизирована через GitHub Actions workflow [`.github/workflows/apple-build.yml`](.github/workflows/apple-build.yml).
+Откройте `ios/TsifraSafe.xcodeproj` в Xcode 15+ и нажмите ⌘R. Сборка `.ipa` настроена в [`.github/workflows/apple-build.yml`](.github/workflows/apple-build.yml).

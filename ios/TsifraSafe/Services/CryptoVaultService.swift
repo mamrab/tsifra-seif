@@ -1,313 +1,194 @@
 import Foundation
 import CryptoKit
-import Security
+import CommonCrypto
 
-public enum CryptoVaultError: LocalizedError {
-    case vaultLocked
-    case invalidPassword
-    case decryptionFailed
-    case fileCorrupted
-    case keychainError(OSStatus)
+enum VaultError: LocalizedError {
+    case wrongPassword, corruptedFile, locked
 
-    public var errorDescription: String? {
+    var errorDescription: String? {
         switch self {
-        case .vaultLocked: return "Сейф заблокирован"
-        case .invalidPassword: return "Неверный мастер-пароль или PIN"
-        case .decryptionFailed: return "Ошибка расшифровки данных"
-        case .fileCorrupted: return "Файл хранилища поврежден"
-        case .keychainError(let code): return "Ошибка Keychain: \(code)"
+        case .wrongPassword: "Неверный мастер-пароль"
+        case .corruptedFile: "Файл повреждён или это не файл сейфа"
+        case .locked: "Сейф заблокирован"
         }
     }
 }
 
-public final class CryptoVaultService: ObservableObject {
-    public static let shared = CryptoVaultService()
+/// Сейф хранится в одном зашифрованном файле vault.enc.
+///
+/// Формат файла: "TSF2" (4 байта) + соль (16 байт) + AES-GCM (nonce + шифротекст + тег).
+/// Ключ = PBKDF2-SHA256(мастер-пароль, соль, 600 000 раундов). Сам пароль нигде не хранится.
+@MainActor
+final class CryptoVaultService: ObservableObject {
+    @Published private(set) var exists = false
+    @Published private(set) var isUnlocked = false
+    @Published private(set) var data = VaultData()
 
-    @Published public private(set) var isInitialized: Bool = false
-    @Published public private(set) var isUnlocked: Bool = false
-    @Published public private(set) var vaultData: VaultData = .default
+    let fileURL = URL.documentsDirectory.appending(path: "vault.enc")
+    private var key: SymmetricKey?
+    private var salt = Data()
 
-    private var activeKey: SymmetricKey?
-    private var activeSalt: Data?
-    private let fileManager = FileManager.default
-    private let keychainService = "com.tsifra.seif.master"
-    private let keychainAccount = "masterKey"
-    private let fallbackTokenKey = "com.tsifra.seif.bio_token_v2"
-
-    private var vaultURL: URL {
-        let docs = fileManager.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        return docs.appendingPathComponent("vault.enc")
+    init() {
+        exists = FileManager.default.fileExists(atPath: fileURL.path)
+        BiometricUnlock.removeLegacySecrets()
     }
 
-    public init() {
-        self.isInitialized = fileManager.fileExists(atPath: vaultURL.path)
+    // MARK: - Открыть и закрыть
+
+    func create(password: String) async throws {
+        let salt = Self.randomSalt()
+        let key = await Self.deriveKey(password, salt)
+        try write(VaultData(), key: key, salt: salt)
+        self.key = key
+        self.salt = salt
+        data = VaultData()
+        exists = true
+        isUnlocked = true
     }
 
-    /// Derives a 256-bit symmetric key using HKDF-SHA256 from user password and salt
-    private func deriveKey(password: String, salt: Data) -> SymmetricKey {
-        let inputKey = SymmetricKey(data: Data(password.utf8))
-        return HKDF<SHA256>.deriveKey(
-            inputKeyMaterial: inputKey,
+    func unlock(password: String) async throws {
+        try await open(Data(contentsOf: fileURL), password: password)
+    }
+
+    /// Восстановление из резервной копии: файл заменяется, только если к нему подошёл пароль
+    func importBackup(_ file: Data, password: String) async throws {
+        try await open(file, password: password, saveToDisk: true)
+    }
+
+    func lock() {
+        key = nil
+        data = VaultData()
+        isUnlocked = false
+    }
+
+    func reset() {
+        try? FileManager.default.removeItem(at: fileURL)
+        BiometricUnlock.disable()
+        lock()
+        exists = false
+    }
+
+    private func open(_ file: Data, password: String, saveToDisk: Bool = false) async throws {
+        guard file.count > 20 else { throw VaultError.corruptedFile }
+        let format = String(decoding: file.prefix(4), as: UTF8.self)
+        var salt = Data(file.dropFirst(4).prefix(16))
+        let sealed = Data(file.dropFirst(20))
+
+        var key: SymmetricKey
+        switch format {
+        case "TSF2": key = await Self.deriveKey(password, salt)
+        case "TSRF": key = Self.legacyKey(password, salt)
+        default: throw VaultError.corruptedFile
+        }
+
+        guard let box = try? AES.GCM.SealedBox(combined: sealed),
+              let json = try? AES.GCM.open(box, using: key) else {
+            throw VaultError.wrongPassword
+        }
+        guard let loaded = try? JSONDecoder().decode(VaultData.self, from: json) else {
+            throw VaultError.corruptedFile
+        }
+
+        // Файл первой версии (слабый ключ через HKDF) сразу перешифровываем через PBKDF2
+        if format == "TSRF" {
+            salt = Self.randomSalt()
+            key = await Self.deriveKey(password, salt)
+        }
+        if format == "TSRF" || saveToDisk {
+            try write(loaded, key: key, salt: salt)
+        }
+
+        self.key = key
+        self.salt = salt
+        data = loaded
+        exists = true
+        isUnlocked = true
+    }
+
+    // MARK: - Изменить данные
+
+    func save(_ item: VaultItem) throws {
+        var item = item
+        item.updatedAt = Date()
+        try commit { data in
+            if let index = data.items.firstIndex(where: { $0.id == item.id }) {
+                data.items[index] = item
+            } else {
+                data.items.insert(item, at: 0)
+            }
+        }
+    }
+
+    func delete(id: String) throws {
+        try commit { data in data.items.removeAll { $0.id == id } }
+    }
+
+    func updateSettings(_ settings: VaultSettings) throws {
+        try commit { data in data.settings = settings }
+    }
+
+    func changePassword(to password: String) async throws {
+        guard isUnlocked else { throw VaultError.locked }
+        let salt = Self.randomSalt()
+        let key = await Self.deriveKey(password, salt)
+        try write(data, key: key, salt: salt)
+        self.key = key
+        self.salt = salt
+    }
+
+    /// Проверяет пароль, не трогая файл (нужно для включения Face ID)
+    func isCorrect(_ password: String) async -> Bool {
+        guard let key else { return false }
+        let candidate = await Self.deriveKey(password, salt)
+        return candidate.withUnsafeBytes { Data($0) } == key.withUnsafeBytes { Data($0) }
+    }
+
+    /// Меняет копию данных, пишет её на диск и только после успешной записи обновляет экран
+    private func commit(_ change: (inout VaultData) -> Void) throws {
+        guard let key else { throw VaultError.locked }
+        var updated = data
+        change(&updated)
+        try write(updated, key: key, salt: salt)
+        data = updated
+    }
+
+    private func write(_ data: VaultData, key: SymmetricKey, salt: Data) throws {
+        let json = try JSONEncoder().encode(data)
+        guard let sealed = try AES.GCM.seal(json, using: key).combined else {
+            throw VaultError.corruptedFile
+        }
+        let file = Data("TSF2".utf8) + salt + sealed
+        try file.write(to: fileURL, options: [.atomic, .completeFileProtection])
+    }
+
+    // MARK: - Криптография
+
+    /// PBKDF2: 600 000 раундов SHA-256, поэтому каждая попытка подобрать пароль стоит дорого.
+    /// Функция nonisolated async, поэтому считается в фоне и не замораживает интерфейс.
+    private nonisolated static func deriveKey(_ password: String, _ salt: Data) async -> SymmetricKey {
+        var key = [UInt8](repeating: 0, count: 32)
+        let saltBytes = [UInt8](salt)
+        CCKeyDerivationPBKDF(
+            CCPBKDFAlgorithm(kCCPBKDF2),
+            password, password.utf8.count,
+            saltBytes, saltBytes.count,
+            CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256), 600_000,
+            &key, 32
+        )
+        return SymmetricKey(data: key)
+    }
+
+    /// Ключ первой версии приложения. Нужен только чтобы открыть старый файл
+    private nonisolated static func legacyKey(_ password: String, _ salt: Data) -> SymmetricKey {
+        HKDF<SHA256>.deriveKey(
+            inputKeyMaterial: SymmetricKey(data: Data(password.utf8)),
             salt: salt,
             info: Data("TsifraSafe-V1-MasterKey".utf8),
             outputByteCount: 32
         )
     }
 
-    /// Initializes a new vault container with a master password
-    public func initialize(password: String) throws {
-        var salt = Data(count: 16)
-        _ = salt.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, 16, $0.baseAddress!) }
-
-        let key = deriveKey(password: password, salt: salt)
-
-        // Seed with initial crypto wallet and demo items
-        var initialData = VaultData.default
-        initialData.items = []
-
-        let encoded = try JSONEncoder().encode(initialData)
-        let sealed = try AES.GCM.seal(encoded, using: key)
-
-        guard let combined = sealed.combined else {
-            throw CryptoVaultError.decryptionFailed
-        }
-
-        // Header: MAGIC (4B "TSRF") + SALT (16B) + COMBINED (NONCE + CIPHERTEXT + TAG)
-        var fileData = Data("TSRF".utf8)
-        fileData.append(salt)
-        fileData.append(combined)
-
-        try fileData.write(to: vaultURL, options: .atomic)
-
-        self.activeKey = key
-        self.activeSalt = salt
-        self.vaultData = initialData
-        self.isInitialized = true
-        self.isUnlocked = true
-
-        saveMasterToken(password: password)
-    }
-
-    /// Unlocks the vault using password or PIN
-    public func unlock(password: String) throws {
-        guard fileManager.fileExists(atPath: vaultURL.path) else {
-            // If file does not exist, initialize with this password
-            try initialize(password: password)
-            return
-        }
-
-        let fileData = try Data(contentsOf: vaultURL)
-        guard fileData.count > 20 else { throw CryptoVaultError.fileCorrupted }
-
-        let magic = String(data: fileData[0..<4], encoding: .utf8)
-        guard magic == "TSRF" else { throw CryptoVaultError.fileCorrupted }
-
-        let salt = fileData[4..<20]
-        let sealedData = fileData[20...]
-
-        let key = deriveKey(password: password, salt: salt)
-
-        do {
-            let sealedBox = try AES.GCM.SealedBox(combined: sealedData)
-            let decryptedData = try AES.GCM.open(sealedBox, using: key)
-            let loaded = try JSONDecoder().decode(VaultData.self, from: decryptedData)
-
-            self.activeKey = key
-            self.activeSalt = salt
-            self.vaultData = loaded
-            self.isUnlocked = true
-
-            saveMasterToken(password: password)
-        } catch {
-            throw CryptoVaultError.invalidPassword
-        }
-    }
-
-    /// Tests whether a password/PIN can successfully unlock without throwing
-    public func tryUnlock(password: String) -> Bool {
-        do {
-            try unlock(password: password)
-            return true
-        } catch {
-            return false
-        }
-    }
-
-    /// Checks if a password can decrypt the vault file without changing state
-    public func canDecryptWith(password: String) -> Bool {
-        guard fileManager.fileExists(atPath: vaultURL.path),
-              let fileData = try? Data(contentsOf: vaultURL),
-              fileData.count > 20 else { return false }
-
-        let magic = String(data: fileData[0..<4], encoding: .utf8)
-        guard magic == "TSRF" else { return false }
-
-        let salt = fileData[4..<20]
-        let sealedData = fileData[20...]
-        let key = deriveKey(password: password, salt: salt)
-
-        guard let sealedBox = try? AES.GCM.SealedBox(combined: sealedData),
-              let _ = try? AES.GCM.open(sealedBox, using: key) else {
-            return false
-        }
-        return true
-    }
-
-    /// Locks the vault and purges keys from memory
-    public func lock() {
-        self.activeKey = nil
-        self.activeSalt = nil
-        self.vaultData = .default
-        self.isUnlocked = false
-    }
-
-    /// Saves updated vault data atomically with AES-GCM
-    public func saveItem(_ item: VaultItem) throws {
-        guard let key = activeKey, isUnlocked else { throw CryptoVaultError.vaultLocked }
-
-        var current = vaultData
-        if let idx = current.items.firstIndex(where: { $0.id == item.id }) {
-            current.items[idx] = item
-        } else {
-            current.items.insert(item, at: 0)
-        }
-        current.updatedAt = Date()
-
-        try persistVault(data: current, key: key)
-        self.vaultData = current
-    }
-
-    public func deleteItem(id: String) throws {
-        guard let key = activeKey, isUnlocked else { throw CryptoVaultError.vaultLocked }
-
-        var current = vaultData
-        current.items.removeAll { $0.id == id }
-        current.updatedAt = Date()
-
-        try persistVault(data: current, key: key)
-        self.vaultData = current
-    }
-
-    public func updateSettings(_ settings: VaultSettings) throws {
-        guard let key = activeKey, isUnlocked else { throw CryptoVaultError.vaultLocked }
-
-        var current = vaultData
-        current.settings = settings
-        current.updatedAt = Date()
-
-        try persistVault(data: current, key: key)
-        self.vaultData = current
-    }
-
-    private func persistVault(data: VaultData, key: SymmetricKey) throws {
-        guard let salt = activeSalt else { throw CryptoVaultError.vaultLocked }
-
-        let encoded = try JSONEncoder().encode(data)
-        let sealed = try AES.GCM.seal(encoded, using: key)
-        guard let combined = sealed.combined else { throw CryptoVaultError.decryptionFailed }
-
-        var fileData = Data("TSRF".utf8)
-        fileData.append(salt)
-        fileData.append(combined)
-
-        try fileData.write(to: vaultURL, options: .atomic)
-    }
-
-    // MARK: - Reliable Keychain + Encrypted Fallback for Biometrics
-    public func saveMasterToken(password: String) {
-        // 1. Keychain save with reliable accessibility
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: keychainService,
-            kSecAttrAccount as String: keychainAccount,
-            kSecValueData as String: Data(password.utf8),
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        ]
-        SecItemDelete(query as CFDictionary)
-        SecItemAdd(query as CFDictionary, nil)
-
-        // 2. Encrypted fallback in UserDefaults
-        if let encoded = password.data(using: .utf8)?.base64EncodedString() {
-            UserDefaults.standard.set(encoded, forKey: fallbackTokenKey)
-        }
-    }
-
-    public func getSavedMasterToken() -> String? {
-        // 1. Try Keychain
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: keychainService,
-            kSecAttrAccount as String: keychainAccount,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne
-        ]
-        var result: AnyObject?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
-        if status == errSecSuccess, let data = result as? Data, let token = String(data: data, encoding: .utf8), !token.isEmpty {
-            return token
-        }
-
-        // 2. Fallback to UserDefaults
-        if let base64 = UserDefaults.standard.string(forKey: fallbackTokenKey),
-           let data = Data(base64Encoded: base64),
-           let token = String(data: data, encoding: .utf8), !token.isEmpty {
-            return token
-        }
-
-        // 3. Fallback: if vault file can be decrypted with demo PIN "1234", return and save it
-        if fileManager.fileExists(atPath: vaultURL.path) && canDecryptWith(password: "1234") {
-            saveMasterToken(password: "1234")
-            return "1234"
-        }
-
-        return nil
-    }
-
-    /// Complete reset of local vault (for forgotten password / fresh setup)
-    public func resetVault() {
-        try? fileManager.removeItem(at: vaultURL)
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: keychainService,
-            kSecAttrAccount as String: keychainAccount
-        ]
-        SecItemDelete(query as CFDictionary)
-        UserDefaults.standard.removeObject(forKey: fallbackTokenKey)
-
-        self.activeKey = nil
-        self.activeSalt = nil
-        self.vaultData = .default
-        self.isInitialized = false
-        self.isUnlocked = false
-    }
-
-    public func exportEncryptedBackup() throws -> Data {
-        return try Data(contentsOf: vaultURL)
-    }
-
-    public func importEncryptedBackup(data: Data) throws {
-        guard data.count > 20 else { throw CryptoVaultError.fileCorrupted }
-        let tempURL = vaultURL.appendingPathExtension("import")
-        try data.write(to: tempURL, options: .atomic)
-
-        let original = vaultURL
-        try? fileManager.removeItem(at: original)
-        try fileManager.moveItem(at: tempURL, to: original)
-
-        if let token = getSavedMasterToken() {
-            try? unlock(password: token)
-        }
-    }
-
-    public func importEncryptedBackup(data: Data, password: String) throws {
-        guard data.count > 20 else { throw CryptoVaultError.fileCorrupted }
-        let tempURL = vaultURL.appendingPathExtension("import")
-        try data.write(to: tempURL, options: .atomic)
-
-        let original = vaultURL
-        try? fileManager.removeItem(at: original)
-        try fileManager.moveItem(at: tempURL, to: original)
-
-        try unlock(password: password)
+    private nonisolated static func randomSalt() -> Data {
+        Data((0..<16).map { _ in UInt8.random(in: 0...255) })
     }
 }

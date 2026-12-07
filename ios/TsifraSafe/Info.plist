@@ -25,13 +25,10 @@
     <key>NSFaceIDUsageDescription</key>
     <string>Цифра-Сейф использует Face ID для защищенной разблокировки ваших секретов и паролей.</string>
     <key>UILaunchScreen</key>
-    <dict>
-        <key>UIColorName</key>
-        <string>black</string>
-    </dict>
+    <dict/>
     <key>UIRequiredDeviceCapabilities</key>
     <array>
-        <string>armv7</string>
+        <string>arm64</string>
     </array>
     <key>UISupportedInterfaceOrientations</key>
     <array>
