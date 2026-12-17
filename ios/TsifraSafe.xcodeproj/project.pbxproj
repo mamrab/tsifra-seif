@@ -10,14 +10,15 @@
 		A10000012C12345600000001 /* TsifraSafeApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000012C12345600000001 /* TsifraSafeApp.swift */; };
 		A10000022C12345600000002 /* VaultItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000022C12345600000002 /* VaultItem.swift */; };
 		A10000032C12345600000003 /* CryptoVaultService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000032C12345600000003 /* CryptoVaultService.swift */; };
-		A10000042C12345600000004 /* BiometricsService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000042C12345600000004 /* BiometricsService.swift */; };
+		A10000042C12345600000004 /* BiometricUnlock.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000042C12345600000004 /* BiometricUnlock.swift */; };
 		A10000052C12345600000005 /* PasswordGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000052C12345600000005 /* PasswordGenerator.swift */; };
-		A10000062C12345600000006 /* LiquidGlass.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000062C12345600000006 /* LiquidGlass.swift */; };
+		A10000062C12345600000006 /* Helpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000062C12345600000006 /* Helpers.swift */; };
 		A10000072C12345600000007 /* LockView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000072C12345600000007 /* LockView.swift */; };
 		A10000082C12345600000008 /* DashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000082C12345600000008 /* DashboardView.swift */; };
 		A10000092C12345600000009 /* ItemDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000092C12345600000009 /* ItemDetailView.swift */; };
 		A100000A2C1234560000000A /* GeneratorSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000A2C1234560000000A /* GeneratorSheet.swift */; };
 		A100000B2C1234560000000B /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000B2C1234560000000B /* SettingsView.swift */; };
+		A100000D2C1234560000000D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B100000D2C1234560000000D /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -25,15 +26,16 @@
 		B10000012C12345600000001 /* TsifraSafeApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TsifraSafeApp.swift; sourceTree = "<group>"; };
 		B10000022C12345600000002 /* VaultItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultItem.swift; sourceTree = "<group>"; };
 		B10000032C12345600000003 /* CryptoVaultService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CryptoVaultService.swift; sourceTree = "<group>"; };
-		B10000042C12345600000004 /* BiometricsService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BiometricsService.swift; sourceTree = "<group>"; };
+		B10000042C12345600000004 /* BiometricUnlock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BiometricUnlock.swift; sourceTree = "<group>"; };
 		B10000052C12345600000005 /* PasswordGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasswordGenerator.swift; sourceTree = "<group>"; };
-		B10000062C12345600000006 /* LiquidGlass.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiquidGlass.swift; sourceTree = "<group>"; };
+		B10000062C12345600000006 /* Helpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Helpers.swift; sourceTree = "<group>"; };
 		B10000072C12345600000007 /* LockView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LockView.swift; sourceTree = "<group>"; };
 		B10000082C12345600000008 /* DashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DashboardView.swift; sourceTree = "<group>"; };
 		B10000092C12345600000009 /* ItemDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ItemDetailView.swift; sourceTree = "<group>"; };
 		B100000A2C1234560000000A /* GeneratorSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeneratorSheet.swift; sourceTree = "<group>"; };
 		B100000B2C1234560000000B /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		B100000C2C1234560000000C /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B100000D2C1234560000000D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -63,6 +65,7 @@
 				E10000052C12345600000005 /* Services */,
 				E10000062C12345600000006 /* Components */,
 				E10000072C12345600000007 /* Views */,
+				B100000D2C1234560000000D /* Assets.xcassets */,
 				B100000C2C1234560000000C /* Info.plist */,
 			);
 			path = TsifraSafe;
@@ -88,7 +91,7 @@
 			isa = PBXGroup;
 			children = (
 				B10000032C12345600000003 /* CryptoVaultService.swift */,
-				B10000042C12345600000004 /* BiometricsService.swift */,
+				B10000042C12345600000004 /* BiometricUnlock.swift */,
 				B10000052C12345600000005 /* PasswordGenerator.swift */,
 			);
 			path = Services;
@@ -97,7 +100,7 @@
 		E10000062C12345600000006 /* Components */ = {
 			isa = PBXGroup;
 			children = (
-				B10000062C12345600000006 /* LiquidGlass.swift */,
+				B10000062C12345600000006 /* Helpers.swift */,
 			);
 			path = Components;
 			sourceTree = "<group>";
@@ -123,6 +126,7 @@
 			buildPhases = (
 				H10000012C12345600000001 /* Sources */,
 				D10000012C12345600000001 /* Frameworks */,
+				D10000022C12345600000002 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -166,6 +170,17 @@
 		};
 /* End PBXProject section */
 
+/* Begin PBXResourcesBuildPhase section */
+		D10000022C12345600000002 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A100000D2C1234560000000D /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
 /* Begin PBXSourcesBuildPhase section */
 		H10000012C12345600000001 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
@@ -174,9 +189,9 @@
 				A10000012C12345600000001 /* TsifraSafeApp.swift in Sources */,
 				A10000022C12345600000002 /* VaultItem.swift in Sources */,
 				A10000032C12345600000003 /* CryptoVaultService.swift in Sources */,
-				A10000042C12345600000004 /* BiometricsService.swift in Sources */,
+				A10000042C12345600000004 /* BiometricUnlock.swift in Sources */,
 				A10000052C12345600000005 /* PasswordGenerator.swift in Sources */,
-				A10000062C12345600000006 /* LiquidGlass.swift in Sources */,
+				A10000062C12345600000006 /* Helpers.swift in Sources */,
 				A10000072C12345600000007 /* LockView.swift in Sources */,
 				A10000082C12345600000008 /* DashboardView.swift in Sources */,
 				A10000092C12345600000009 /* ItemDetailView.swift in Sources */,
@@ -242,6 +257,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -263,6 +279,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = NO;

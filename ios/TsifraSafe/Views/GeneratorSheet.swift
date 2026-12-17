@@ -1,270 +1,129 @@
 import SwiftUI
-#if canImport(UIKit)
-import UIKit
-#endif
 
-public struct GeneratorSheet: View {
+/// Вкладка копирует результат, а из карточки пароль попадает прямо в черновик.
+struct GeneratorSheet: View {
+    var clipboardSeconds = 30
+    var lock: (() -> Void)?
+    var onUse: ((String) -> Void)?
+
     @Environment(\.dismiss) private var dismiss
-    public var onSelect: ((String) -> Void)?
+    @State private var options = PasswordGenerator.Options()
+    @State private var password = ""
+    @State private var copied = false
 
-    @State private var mode: Int = 0 // 0: Password, 1: Passphrase, 2: PIN
-    @State private var length: Double = 18
-    @State private var wordCount: Double = 4
-    @State private var pinLength: Double = 6
+    private var bits: Int { PasswordGenerator.bits(options) }
 
-    @State private var includeUpper: Bool = true
-    @State private var includeLower: Bool = true
-    @State private var includeDigits: Bool = true
-    @State private var includeSymbols: Bool = true
-
-    @State private var generated: GeneratedPassword?
-    @State private var isCopied: Bool = false
-
-    public init(onSelect: ((String) -> Void)? = nil) {
-        self.onSelect = onSelect
-    }
-
-    private var entropyColor: Color {
-        let e = generated?.entropy ?? 0
-        if e > 70 { return Color.appleGreen }
-        if e > 45 { return Color.appleYellow }
-        return Color.appleOrange
-    }
-
-    public var body: some View {
+    var body: some View {
         NavigationStack {
-            ZStack {
-                LiquidGlassBackground()
-
-                VStack(spacing: 20) {
-                    // Mode Picker (Apple Segmented Control)
-                    Picker("Режим", selection: $mode) {
-                        Text("Пароль").tag(0)
-                        Text("Фраза").tag(1)
-                        Text("PIN-код").tag(2)
-                    }
-                    .pickerStyle(.segmented)
-                    .onChange(of: mode) { regenerate() }
-
-                    // Display Box with Apple Entropy Meter
-                    VStack(spacing: 14) {
-                        Text(generated?.value ?? "...")
-                            .font(.system(size: 20, weight: .bold, design: .monospaced))
-                            .foregroundColor(.white)
-                            .multilineTextAlignment(.center)
-                            .lineLimit(3)
-                            .padding(.horizontal, 10)
-
-                        // Strength Meter Bar
-                        VStack(spacing: 6) {
-                            GeometryReader { proxy in
-                                ZStack(alignment: .leading) {
-                                    Capsule()
-                                        .fill(Color.white.opacity(0.12))
-                                        .frame(height: 5)
-
-                                    let ratio = min(max((generated?.entropy ?? 0) / 100.0, 0.15), 1.0)
-                                    Capsule()
-                                        .fill(entropyColor)
-                                        .frame(width: proxy.size.width * ratio, height: 5)
-                                        .shadow(color: entropyColor.opacity(0.5), radius: 4)
-                                }
-                            }
-                            .frame(height: 5)
-
-                            HStack {
-                                Text(generated?.strengthLabel ?? "")
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundColor(entropyColor)
-
-                                Spacer()
-
-                                Text("\(Int(generated?.entropy ?? 0)) бит стойкости")
-                                    .font(.system(size: 11, design: .monospaced))
-                                    .foregroundColor(.white.opacity(0.5))
-                            }
+            Form {
+                Section {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text(password)
+                            .font(.title2.monospaced().weight(.medium))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .privacySensitive()
+                            .accessibilityLabel("Новый пароль")
+                            .accessibilityValue(Text(password).speechSpellsOutCharacters())
+                        VStack(spacing: 8) {
+                            ProgressView(value: Double(min(bits, 100)), total: 100)
+                                .tint(bits < 50 ? .red : bits < 80 ? .orange : .green)
+                                .accessibilityHidden(true)
+                            LabeledContent(PasswordGenerator.label(bits: bits), value: "≈ \(bits) бит")
+                                .font(.footnote.weight(.medium))
+                                .foregroundStyle(.secondary)
                         }
                     }
-                    .padding(20)
-                    .liquidGlassCard(cornerRadius: 22)
-
-                    // Controls Section
-                    VStack(spacing: 16) {
-                        if mode == 0 {
-                            VStack(alignment: .leading, spacing: 8) {
-                                HStack {
-                                    Text("Длина:")
-                                        .font(.system(size: 14, weight: .medium))
-                                        .foregroundColor(.white)
-                                    Spacer()
-                                    Text("\(Int(length)) символов")
-                                        .font(.system(size: 14, weight: .bold, design: .monospaced))
-                                        .foregroundColor(Color.cyanAccent)
-                                }
-                                Slider(value: $length, in: 8...48, step: 1)
-                                    .tint(Color.appleBlue)
-                                    .onChange(of: length) { regenerate() }
-                            }
-
-                            Divider().background(Color.white.opacity(0.08))
-
-                            Toggle("Заглавные буквы (A-Z)", isOn: $includeUpper)
-                                .tint(Color.appleBlue)
-                                .onChange(of: includeUpper) { regenerate() }
-
-                            Toggle("Строчные буквы (a-z)", isOn: $includeLower)
-                                .tint(Color.appleBlue)
-                                .onChange(of: includeLower) { regenerate() }
-
-                            Toggle("Цифры (0-9)", isOn: $includeDigits)
-                                .tint(Color.appleBlue)
-                                .onChange(of: includeDigits) { regenerate() }
-
-                            Toggle("Спецсимволы (!@#$%^&*)", isOn: $includeSymbols)
-                                .tint(Color.appleBlue)
-                                .onChange(of: includeSymbols) { regenerate() }
-                        } else if mode == 1 {
-                            VStack(alignment: .leading, spacing: 8) {
-                                HStack {
-                                    Text("Количество слов:")
-                                        .font(.system(size: 14, weight: .medium))
-                                        .foregroundColor(.white)
-                                    Spacer()
-                                    Text("\(Int(wordCount))")
-                                        .font(.system(size: 14, weight: .bold, design: .monospaced))
-                                        .foregroundColor(Color.cyanAccent)
-                                }
-                                Slider(value: $wordCount, in: 3...8, step: 1)
-                                    .tint(Color.appleBlue)
-                                    .onChange(of: wordCount) { regenerate() }
-                            }
-                        } else {
-                            VStack(alignment: .leading, spacing: 8) {
-                                HStack {
-                                    Text("Длина PIN:")
-                                        .font(.system(size: 14, weight: .medium))
-                                        .foregroundColor(.white)
-                                    Spacer()
-                                    Text("\(Int(pinLength)) цифр")
-                                        .font(.system(size: 14, weight: .bold, design: .monospaced))
-                                        .foregroundColor(Color.cyanAccent)
-                                }
-                                Slider(value: $pinLength, in: 4...12, step: 1)
-                                    .tint(Color.appleBlue)
-                                    .onChange(of: pinLength) { regenerate() }
-                            }
-                        }
-                    }
-                    .font(.system(size: 14))
-                    .foregroundColor(.white)
-                    .padding(18)
-                    .liquidGlassCard(cornerRadius: 20)
-
-                    Spacer()
-
-                    // Action Buttons
-                    VStack(spacing: 12) {
-                        if let onSelect = onSelect {
-                            LiquidGlassButton(
-                                title: "Использовать этот пароль",
-                                systemIcon: "checkmark.shield.fill"
-                            ) {
-                                if let val = generated?.value {
-                                    onSelect(val)
-                                    dismiss()
-                                }
-                            }
-                        }
-
-                        Button(action: copyToClipboard) {
-                            HStack(spacing: 8) {
-                                Image(systemName: isCopied ? "checkmark" : "doc.on.doc.fill")
-                                Text(isCopied ? "Скопировано в буфер" : "Скопировать пароль")
-                            }
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundColor(onSelect == nil ? .black : .white)
+                    .padding(.vertical, 8)
+                    Button(action: usePassword) {
+                        Label(actionTitle, systemImage: onUse != nil ? "checkmark" : copied ? "checkmark.circle.fill" : "doc.on.doc")
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 16)
-                            .background(
-                                ZStack {
-                                    if onSelect == nil {
-                                        LinearGradient(
-                                            colors: [Color.white, Color(red: 0.94, green: 0.96, blue: 0.99)],
-                                            startPoint: .top,
-                                            endPoint: .bottom
-                                        )
-                                    } else {
-                                        RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                            .fill(.ultraThinMaterial)
-                                        RoundedRectangle(cornerRadius: 20, style: .continuous)
-                                            .stroke(Color.white.opacity(0.25), lineWidth: 1)
-                                    }
-                                }
-                            )
-                            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                            .shadow(color: Color.black.opacity(0.25), radius: 8, x: 0, y: 4)
-                        }
+                    }
+                    .primaryVaultAction()
+                    .controlSize(.large)
+                    .disabled(password.isEmpty)
+                    .accessibilityIdentifier("generator.use")
+                } footer: {
+                    if onUse == nil {
+                        Text("Буфер обмена очистится через \(clipboardSeconds) с после копирования.")
                     }
                 }
-                .padding(20)
+
+                Section {
+                    Stepper(value: $options.length, in: 4...64) {
+                        LabeledContent("Длина", value: "\(options.length)").monospacedDigit()
+                    }
+                    Slider(value: Binding(
+                        get: { Double(options.length) },
+                        set: { options.length = Int($0) }
+                    ), in: 4...64, step: 1)
+                    .accessibilityLabel("Длина пароля")
+                    .accessibilityValue("\(options.length)")
+                }
+
+                Section {
+                    alphabet("Заглавные буквы", example: "A–Z", isOn: $options.uppercase)
+                    alphabet("Строчные буквы", example: "a–z", isOn: $options.lowercase)
+                    alphabet("Цифры", example: "0–9", isOn: $options.digits)
+                    alphabet("Символы", example: "!@#", isOn: $options.symbols)
+                } header: {
+                    Text("Состав пароля")
+                } footer: {
+                    Text("Выберите хотя бы один набор. Оценка стойкости зависит от длины и размера алфавита.")
+                }
             }
             .navigationTitle("Генератор")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(onUse == nil ? .large : .inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Закрыть") { dismiss() }
-                        .foregroundColor(.white.opacity(0.8))
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    Button(action: regenerate) {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundColor(.white)
+                if let lock {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Заблокировать сейф", systemImage: "lock.fill", action: lock)
+                    }
+                } else {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Отмена") { dismiss() }
                     }
                 }
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Новый пароль", systemImage: "arrow.clockwise", action: regenerate)
+                        .accessibilityIdentifier("generator.refresh")
+                }
             }
-            .onAppear {
-                regenerate()
+            .onAppear(perform: regenerate)
+            .onChange(of: options) { regenerate() }
+            .onDisappear { password = "" }
+        }
+        .coveredWhenInactive()
+    }
+
+    private var actionTitle: String {
+        if onUse != nil { return "Использовать пароль" }
+        return copied ? "Скопировано" : "Скопировать пароль"
+    }
+
+    private func alphabet(_ title: String, example: String, isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            HStack {
+                Text(title)
+                Spacer()
+                Text(example).font(.callout.monospaced()).foregroundStyle(.secondary)
             }
+        }
+        .disabled(isOn.wrappedValue && PasswordGenerator.charsets(options).count == 1)
+    }
+
+    private func usePassword() {
+        if let onUse {
+            onUse(password)
+            dismiss()
+        } else {
+            Clipboard.copy(password, clearAfter: clipboardSeconds)
+            copied = true
         }
     }
 
     private func regenerate() {
-        #if canImport(UIKit)
-        let impact = UIImpactFeedbackGenerator(style: .light)
-        impact.impactOccurred()
-        #endif
-
-        switch mode {
-        case 0:
-            let u = includeUpper, l = includeLower, d = includeDigits, s = includeSymbols
-            let safeL = (!u && !l && !d && !s) ? true : l
-            generated = PasswordGenerator.shared.generate(
-                length: Int(length),
-                includeUppercase: u,
-                includeLowercase: safeL,
-                includeDigits: d,
-                includeSymbols: s
-            )
-        case 1:
-            generated = PasswordGenerator.shared.generatePassphrase(wordCount: Int(wordCount))
-        case 2:
-            generated = PasswordGenerator.shared.generatePin(length: Int(pinLength))
-        default:
-            break
-        }
-    }
-
-    private func copyToClipboard() {
-        guard let val = generated?.value else { return }
-        #if canImport(UIKit)
-        UIPasteboard.general.string = val
-        let notify = UINotificationFeedbackGenerator()
-        notify.notificationOccurred(.success)
-        #endif
-        isCopied = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
-            isCopied = false
-        }
+        password = PasswordGenerator.generate(options)
+        copied = false
     }
 }
