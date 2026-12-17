@@ -2,8 +2,8 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// Копирует только на это устройство (без Universal Clipboard) и стирает через заданное время
 enum Clipboard {
+    @MainActor
     static func copy(_ text: String, clearAfter seconds: Int) {
         UIPasteboard.general.setItems(
             [[UTType.plainText.identifier: text]],
@@ -12,78 +12,145 @@ enum Clipboard {
                 .expirationDate: Date().addingTimeInterval(TimeInterval(seconds)),
             ]
         )
+        UIAccessibility.post(notification: .announcement, argument: "Скопировано на \(seconds) с")
     }
 }
 
 extension VaultItemType {
     var color: Color {
         switch self {
-        case .password: .blue
+        case .password: .accentColor
         case .cryptoWallet: .orange
-        case .secureNote: .yellow
-        case .paymentCard: .green
+        case .secureNote: .indigo
+        case .paymentCard: .teal
         case .serverKey: .purple
         }
     }
 }
 
-/// Иконка типа записи: белый символ на цветном квадрате, как в «Настройках» iOS
 struct TypeIcon: View {
     let type: VaultItemType
+    @ScaledMetric(relativeTo: .body) private var size = 40.0
 
     var body: some View {
+        let side = min(size, 56)
         Image(systemName: type.icon)
-            .font(.system(size: 15, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(width: 30, height: 30)
-            .background(type.color, in: .rect(cornerRadius: 7))
+            .font(.system(size: side * 0.46, weight: .semibold))
+            .foregroundStyle(type.color)
+            .frame(width: side, height: side)
+            .background(type.color.opacity(0.13), in: .rect(cornerRadius: side * 0.30))
+            .accessibilityHidden(true)
     }
 }
 
-/// Поле для секрета с кнопкой «показать / скрыть»
+struct VaultMark: View {
+    var size: CGFloat = 112
+
+    var body: some View {
+        Image("VaultMark")
+            .resizable()
+            .scaledToFit()
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Идентификатор меняется при повторном нажатии, продлевая показ отметки.
+struct CopySecretButton: View {
+    let title: String
+    let value: String
+    let seconds: Int
+    @State private var receipt: UUID?
+
+    var body: some View {
+        Button {
+            Clipboard.copy(value, clearAfter: seconds)
+            receipt = UUID()
+        } label: {
+            Image(systemName: receipt == nil ? "doc.on.doc" : "checkmark")
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .disabled(value.isEmpty)
+        .accessibilityLabel(receipt == nil ? "Копировать поле «\(title)»" : "Скопировано")
+        .onChange(of: value) { receipt = nil }
+        .task(id: receipt) {
+            guard receipt != nil else { return }
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            receipt = nil
+        }
+    }
+}
+
 struct SecretField: View {
     let title: String
     @Binding var text: String
+    let clipboardSeconds: Int
+
+    @Environment(\.scenePhase) private var scenePhase
     @State private var isVisible = false
 
     var body: some View {
-        HStack {
-            Group {
-                if isVisible {
-                    TextField(title, text: $text)
-                } else {
-                    SecureField(title, text: $text)
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            HStack(spacing: 0) {
+                Group {
+                    if isVisible {
+                        TextField(title, text: $text, axis: .vertical)
+                            .lineLimit(1...4)
+                    } else {
+                        SecureField(title, text: $text)
+                    }
                 }
-            }
-            .font(.body.monospaced())
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
+                .font(.body.monospaced())
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .privacySensitive()
 
-            Button {
-                isVisible.toggle()
-            } label: {
-                Image(systemName: isVisible ? "eye.slash" : "eye")
+                Button {
+                    isVisible.toggle()
+                } label: {
+                    Image(systemName: isVisible ? "eye.slash" : "eye")
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(isVisible ? "Скрыть поле «\(title)»" : "Показать поле «\(title)»")
+
+                CopySecretButton(title: title, value: text, seconds: clipboardSeconds)
             }
-            .buttonStyle(.borderless)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { isVisible = false }
         }
     }
 }
 
-/// Экран-заглушка, пока приложение в фоне
-struct PrivacyCover: View {
-    var body: some View {
-        ZStack {
-            Rectangle().fill(.background)
-            Image(systemName: "lock.fill")
-                .font(.largeTitle)
-                .foregroundStyle(.secondary)
-        }
-        .ignoresSafeArea()
+/// Каждый отдельный sheet рисуется поверх корневого экрана и требует своей обложки.
+private struct PrivacyCover: ViewModifier {
+    @Environment(\.scenePhase) private var phase
+
+    func body(content: Content) -> some View {
+        content
+            .accessibilityHidden(phase != .active)
+            .overlay {
+                if phase != .active {
+                    ZStack {
+                        Color(uiColor: .systemGroupedBackground).ignoresSafeArea()
+                        VaultMark()
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Цифра-Сейф")
+                }
+            }
     }
 }
 
 extension Binding where Value == String? {
-    /// Связывает необязательную строку с TextField: пустая строка превращается в nil
     var orEmpty: Binding<String> {
         Binding<String>(
             get: { wrappedValue ?? "" },
@@ -93,7 +160,40 @@ extension Binding where Value == String? {
 }
 
 extension View {
-    /// Показывает alert с текстом, пока text не nil
+    func coveredWhenInactive() -> some View {
+        modifier(PrivacyCover())
+    }
+
+    /// Liquid Glass оставляем интерактивным элементам. Содержимое форм непрозрачно.
+    @ViewBuilder
+    func primaryVaultAction() -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            buttonStyle(.glassProminent)
+        } else {
+            buttonStyle(.borderedProminent)
+        }
+        #else
+        buttonStyle(.borderedProminent)
+        #endif
+    }
+
+    /// На iOS 27 блокировка остаётся в панели даже в узком окне.
+    func lockAction(_ lock: @escaping () -> Void) -> some View {
+        toolbar {
+            ToolbarItem(placement: vaultLockPlacement) {
+                Button("Заблокировать сейф", systemImage: "lock.fill", action: lock)
+            }
+        }
+    }
+
+    private var vaultLockPlacement: ToolbarItemPlacement {
+        #if compiler(>=6.4)
+        if #available(iOS 27.0, *) { return .topBarPinnedTrailing }
+        #endif
+        return .topBarTrailing
+    }
+
     func messageAlert(_ text: Binding<String?>) -> some View {
         alert(
             text.wrappedValue ?? "",
@@ -102,7 +202,7 @@ extension View {
                 set: { if !$0 { text.wrappedValue = nil } }
             )
         ) {
-            Button("OK", role: .cancel) {}
+            Button("ОК", role: .cancel) {}
         }
     }
 }

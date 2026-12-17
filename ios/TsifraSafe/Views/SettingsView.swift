@@ -108,7 +108,9 @@ struct SettingsView: View {
                 Button("OK") { Task { await handlePassword() } }
             }
             .confirmationDialog("Удалить сейф?", isPresented: $confirmReset, titleVisibility: .visible) {
-                Button("Удалить все записи", role: .destructive) { vault.reset() }
+                Button("Удалить все записи", role: .destructive) {
+                    do { try vault.reset() } catch { alertText = error.localizedDescription }
+                }
             } message: {
                 Text("Записи будут стёрты с этого iPhone без возможности восстановления.")
             }

@@ -17,7 +17,7 @@ enum VaultError: LocalizedError {
 /// Сейф хранится в одном зашифрованном файле vault.enc.
 ///
 /// Формат файла: "TSF2" (4 байта) + соль (16 байт) + AES-GCM (nonce + шифротекст + тег).
-/// Ключ = PBKDF2-SHA256(мастер-пароль, соль, 600 000 раундов). Сам пароль нигде не хранится.
+/// Ключ = PBKDF2-SHA256(мастер-пароль, соль, 600 000 раундов). Пароля в файле нет.
 @MainActor
 final class CryptoVaultService: ObservableObject {
     @Published private(set) var exists = false
@@ -27,6 +27,7 @@ final class CryptoVaultService: ObservableObject {
     let fileURL = URL.documentsDirectory.appending(path: "vault.enc")
     private var key: SymmetricKey?
     private var salt = Data()
+    private var session = UUID()
 
     init() {
         exists = FileManager.default.fileExists(atPath: fileURL.path)
@@ -36,8 +37,10 @@ final class CryptoVaultService: ObservableObject {
     // MARK: - Открыть и закрыть
 
     func create(password: String) async throws {
+        let current = session
         let salt = Self.randomSalt()
         let key = await Self.deriveKey(password, salt)
+        guard current == session, !exists else { throw VaultError.locked }
         try write(VaultData(), key: key, salt: salt)
         self.key = key
         self.salt = salt
@@ -52,23 +55,26 @@ final class CryptoVaultService: ObservableObject {
 
     /// Восстановление из резервной копии: файл заменяется, только если к нему подошёл пароль
     func importBackup(_ file: Data, password: String) async throws {
+        guard isUnlocked else { throw VaultError.locked }
         try await open(file, password: password, saveToDisk: true)
     }
 
     func lock() {
+        session = UUID()
         key = nil
         data = VaultData()
         isUnlocked = false
     }
 
-    func reset() {
-        try? FileManager.default.removeItem(at: fileURL)
+    func reset() throws {
+        try FileManager.default.removeItem(at: fileURL)
         BiometricUnlock.disable()
         lock()
         exists = false
     }
 
     private func open(_ file: Data, password: String, saveToDisk: Bool = false) async throws {
+        let current = session
         guard file.count > 20 else { throw VaultError.corruptedFile }
         let format = String(decoding: file.prefix(4), as: UTF8.self)
         var salt = Data(file.dropFirst(4).prefix(16))
@@ -94,6 +100,7 @@ final class CryptoVaultService: ObservableObject {
             salt = Self.randomSalt()
             key = await Self.deriveKey(password, salt)
         }
+        guard current == session else { throw VaultError.locked }
         if format == "TSRF" || saveToDisk {
             try write(loaded, key: key, salt: salt)
         }
@@ -129,8 +136,10 @@ final class CryptoVaultService: ObservableObject {
 
     func changePassword(to password: String) async throws {
         guard isUnlocked else { throw VaultError.locked }
+        let current = session
         let salt = Self.randomSalt()
         let key = await Self.deriveKey(password, salt)
+        guard current == session, isUnlocked else { throw VaultError.locked }
         try write(data, key: key, salt: salt)
         self.key = key
         self.salt = salt
@@ -139,7 +148,9 @@ final class CryptoVaultService: ObservableObject {
     /// Проверяет пароль, не трогая файл (нужно для включения Face ID)
     func isCorrect(_ password: String) async -> Bool {
         guard let key else { return false }
+        let current = session
         let candidate = await Self.deriveKey(password, salt)
+        guard current == session else { return false }
         return candidate.withUnsafeBytes { Data($0) } == key.withUnsafeBytes { Data($0) }
     }
 

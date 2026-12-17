@@ -110,7 +110,8 @@ struct ItemDetailView: View {
             TextField(draft.itemType.fieldNames.login, text: $draft.username.orEmpty)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-            SecretField(title: draft.itemType.fieldNames.secret, text: $draft.password.orEmpty)
+            SecretField(title: draft.itemType.fieldNames.secret, text: $draft.password.orEmpty,
+                        clipboardSeconds: vault.data.settings.clipboardClearSeconds)
             Button("Сгенерировать пароль", systemImage: "dice") { showGenerator = true }
             if draft.itemType == .password {
                 TextField("Сайт", text: $draft.url.orEmpty)
@@ -147,8 +148,10 @@ struct ItemDetailView: View {
         }
 
         Section("Ключи") {
-            SecretField(title: "Приватный ключ", text: $wallet.privateKey.orEmpty)
-            SecretField(title: "Passphrase (25-е слово)", text: $wallet.passphrase.orEmpty)
+            SecretField(title: "Приватный ключ", text: $wallet.privateKey.orEmpty,
+                        clipboardSeconds: vault.data.settings.clipboardClearSeconds)
+            SecretField(title: "Дополнительная фраза", text: $wallet.passphrase.orEmpty,
+                        clipboardSeconds: vault.data.settings.clipboardClearSeconds)
         }
     }
 

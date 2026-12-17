@@ -18,6 +18,7 @@
 		A10000092C12345600000009 /* ItemDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000092C12345600000009 /* ItemDetailView.swift */; };
 		A100000A2C1234560000000A /* GeneratorSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000A2C1234560000000A /* GeneratorSheet.swift */; };
 		A100000B2C1234560000000B /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000B2C1234560000000B /* SettingsView.swift */; };
+		A100000D2C1234560000000D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B100000D2C1234560000000D /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -34,6 +35,7 @@
 		B100000A2C1234560000000A /* GeneratorSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeneratorSheet.swift; sourceTree = "<group>"; };
 		B100000B2C1234560000000B /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		B100000C2C1234560000000C /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B100000D2C1234560000000D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -63,6 +65,7 @@
 				E10000052C12345600000005 /* Services */,
 				E10000062C12345600000006 /* Components */,
 				E10000072C12345600000007 /* Views */,
+				B100000D2C1234560000000D /* Assets.xcassets */,
 				B100000C2C1234560000000C /* Info.plist */,
 			);
 			path = TsifraSafe;
@@ -123,6 +126,7 @@
 			buildPhases = (
 				H10000012C12345600000001 /* Sources */,
 				D10000012C12345600000001 /* Frameworks */,
+				D10000022C12345600000002 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -165,6 +169,17 @@
 			);
 		};
 /* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		D10000022C12345600000002 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A100000D2C1234560000000D /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		H10000012C12345600000001 /* Sources */ = {
@@ -242,6 +257,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -263,6 +279,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = NO;

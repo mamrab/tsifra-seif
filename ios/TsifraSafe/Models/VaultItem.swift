@@ -11,14 +11,14 @@ enum VaultItemType: String, Codable, CaseIterable, Identifiable {
         case .cryptoWallet: "Криптокошелёк"
         case .secureNote: "Заметка"
         case .paymentCard: "Карта"
-        case .serverKey: "Ключ / API"
+        case .serverKey: "Ключ API"
         }
     }
 
     var icon: String {
         switch self {
         case .password: "key.fill"
-        case .cryptoWallet: "bitcoinsign"
+        case .cryptoWallet: "wallet.pass.fill"
         case .secureNote: "note.text"
         case .paymentCard: "creditcard.fill"
         case .serverKey: "server.rack"
@@ -79,12 +79,18 @@ struct VaultData: Codable {
 }
 
 extension VaultItem {
-    /// Вторая строка в списке
+    /// В списке и в его озвучивании нет текста заметки или полного номера карты.
     var subtitle: String {
         switch itemType {
-        case .cryptoWallet: cryptoData?.network ?? ""
-        case .secureNote: notes?.components(separatedBy: .newlines).first ?? ""
-        default: username ?? ""
+        case .cryptoWallet:
+            return cryptoData?.network.nonBlank ?? itemType.title
+        case .paymentCard:
+            let digits = (username ?? "").filter(\.isNumber)
+            return digits.count >= 4 ? "•••• \(digits.suffix(4))" : itemType.title
+        case .secureNote:
+            return "Защищённая заметка"
+        default:
+            return username?.nonBlank ?? itemType.title
         }
     }
 
@@ -97,6 +103,11 @@ extension VaultItem {
         return value?.isEmpty == false ? value : nil
     }
 
+    var secretTitle: String {
+        guard itemType == .cryptoWallet else { return itemType.fieldNames.secret }
+        return cryptoData?.filledWords.isEmpty == false ? "Seed-фраза" : "Приватный ключ"
+    }
+
     /// Подсказки о незаполненных или слабых полях
     var problems: [String] {
         var list: [String] = []
@@ -107,17 +118,52 @@ extension VaultItem {
                 list.append("Нет ни seed-фразы, ни приватного ключа")
             }
             if wordCount > 0 && ![12, 15, 18, 21, 24].contains(wordCount) {
-                list.append("В seed-фразе \(wordCount) слов, обычно их 12, 15, 18, 21 или 24")
+                list.append("Проверьте длину seed-фразы. Обычно в ней 12, 15, 18, 21 или 24 слова.")
             }
         }
         if itemType.hasLogin {
             let length = password?.count ?? 0
             if length == 0 {
-                list.append("\(itemType.fieldNames.secret): поле пустое")
+                list.append("Пустое поле «\(itemType.fieldNames.secret)»")
             } else if itemType == .password && length < 12 {
                 list.append("Пароль короче 12 символов")
             }
         }
         return list
+    }
+}
+
+private extension String {
+    var nonBlank: String? {
+        trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : self
+    }
+}
+
+/// Вкладка, тип записи и строка поиска работают вместе.
+struct VaultFilter: Equatable {
+    enum Scope: String, CaseIterable {
+        case all = "Все"
+        case favorites = "Избранное"
+        case review = "Проверка"
+    }
+
+    var scope = Scope.all
+    var type: VaultItemType?
+    var query = ""
+
+    var searchText: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    func apply(to items: [VaultItem]) -> [VaultItem] {
+        let text = searchText
+        return items.filter { item in
+            if let type, type != item.itemType { return false }
+            if scope == .favorites && !item.favorite { return false }
+            if scope == .review && item.problems.isEmpty { return false }
+            if text.isEmpty { return true }
+            return item.title.localizedCaseInsensitiveContains(text)
+                || item.subtitle.localizedCaseInsensitiveContains(text)
+                || (item.url ?? "").localizedCaseInsensitiveContains(text)
+                || (item.itemType == .secureNote && item.notes?.localizedCaseInsensitiveContains(text) == true)
+        }
     }
 }

@@ -5,22 +5,19 @@ struct TsifraSafeApp: App {
     @StateObject private var vault = CryptoVaultService()
     @Environment(\.scenePhase) private var scenePhase
     @State private var wentToBackgroundAt: Date?
+    @State private var firstLaunch = true
 
     var body: some Scene {
         WindowGroup {
             Group {
                 if vault.isUnlocked {
                     DashboardView(vault: vault)
+                        .onAppear { firstLaunch = false }
                 } else {
-                    LockView(vault: vault)
+                    LockView(vault: vault, autoUnlock: firstLaunch)
                 }
             }
-            // Прячем записи в переключателе приложений
-            .overlay {
-                if vault.isUnlocked && scenePhase != .active {
-                    PrivacyCover()
-                }
-            }
+            .coveredWhenInactive()
             .onChange(of: scenePhase) { _, phase in
                 autoLock(phase)
             }
@@ -35,7 +32,7 @@ struct TsifraSafeApp: App {
             wentToBackgroundAt = Date()
             if minutes == 0 { vault.lock() }
         case .active:
-            if let since = wentToBackgroundAt, Date().timeIntervalSince(since) >= Double(minutes * 60) {
+            if let since = wentToBackgroundAt, Date().timeIntervalSince(since) >= Double(minutes) * 60 {
                 vault.lock()
             }
             wentToBackgroundAt = nil
