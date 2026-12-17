@@ -1,34 +1,45 @@
 import SwiftUI
 
-/// Создание и редактирование записи. Правим копию (draft), в сейф пишем только по «Сохранить».
 struct ItemDetailView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
     @ObservedObject var vault: CryptoVaultService
 
     private let isNew: Bool
+    private let initial: VaultItem
+    private let onCreate: (() -> Void)?
     @State private var draft: VaultItem
     @State private var wallet: CryptoWalletData
     @State private var seedText: String
-    @State private var showSeed: Bool
+    @State private var showSeed = false
     @State private var showGenerator = false
     @State private var confirmDelete = false
+    @State private var confirmDiscard = false
     @State private var alertText: String?
 
-    init(vault: CryptoVaultService, item: VaultItem?) {
+    init(vault: CryptoVaultService, item: VaultItem?, initialType: VaultItemType = .password,
+         favorite: Bool = false, onCreate: (() -> Void)? = nil) {
         self.vault = vault
+        self.onCreate = onCreate
         isNew = item == nil
-        let item = item ?? VaultItem()
-        let wallet = item.cryptoData ?? CryptoWalletData()
-        _draft = State(initialValue: item)
+        let initial = item ?? VaultItem(itemType: initialType, favorite: favorite)
+        self.initial = initial
+        let wallet = initial.cryptoData ?? CryptoWalletData()
+        _draft = State(initialValue: initial)
         _wallet = State(initialValue: wallet)
         _seedText = State(initialValue: wallet.filledWords.joined(separator: " "))
-        _showSeed = State(initialValue: item.cryptoData == nil)
     }
 
-    /// Итоговая запись: черновик + поля кошелька, лишние для типа поля очищены
+    private var clipboardSeconds: Int { vault.data.settings.clipboardClearSeconds }
+
+    private var hasChanges: Bool {
+        draft != initial || wallet != (initial.cryptoData ?? CryptoWalletData())
+            || seedText != (initial.cryptoData?.filledWords.joined(separator: " ") ?? "")
+    }
+
     private var result: VaultItem {
         var item = draft
-        item.title = item.title.trimmingCharacters(in: .whitespaces)
+        item.title = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
         if !item.itemType.hasLogin {
             item.username = nil
             item.password = nil
@@ -36,7 +47,9 @@ struct ItemDetailView: View {
         }
         if item.itemType == .cryptoWallet {
             var wallet = wallet
-            wallet.words = seedText.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
+            if seedText != wallet.filledWords.joined(separator: " ") {
+                wallet.words = seedText.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
+            }
             item.cryptoData = wallet
         } else {
             item.cryptoData = nil
@@ -47,76 +60,121 @@ struct ItemDetailView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    TextField("Название", text: $draft.title)
-                    Picker("Тип", selection: $draft.itemType) {
-                        ForEach(VaultItemType.allCases) { type in
-                            Label(type.title, systemImage: type.icon).tag(type)
-                        }
-                    }
-                    Toggle("Избранное", isOn: $draft.favorite)
-                }
-
-                if draft.itemType.hasLogin {
-                    loginSection
-                }
-                if draft.itemType == .cryptoWallet {
-                    walletSections
-                }
+                identity
+                if draft.itemType.hasLogin { loginSection }
+                if draft.itemType == .cryptoWallet { walletSections }
 
                 Section("Заметка") {
-                    TextEditor(text: $draft.notes.orEmpty)
-                        .frame(minHeight: 80)
+                    TextField("Текст заметки", text: $draft.notes.orEmpty, axis: .vertical)
+                        .lineLimit(4...16)
+                        .privacySensitive()
+                        .accessibilityIdentifier("item.notes")
                 }
 
                 if !result.problems.isEmpty {
-                    Section("Проверьте") {
+                    Section("Проверьте запись") {
                         ForEach(result.problems, id: \.self) { problem in
-                            Label(problem, systemImage: "exclamationmark.triangle")
-                                .foregroundStyle(.orange)
+                            Label {
+                                Text(problem).font(.callout)
+                            } icon: {
+                                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                            }
                         }
                     }
                 }
 
                 if !isNew {
                     Section {
-                        Button("Удалить запись", role: .destructive) { confirmDelete = true }
+                        Button("Удалить запись", systemImage: "trash", role: .destructive) { confirmDelete = true }
+                    } footer: {
+                        Text("Изменено \(initial.updatedAt.formatted(date: .abbreviated, time: .shortened))")
                     }
                 }
             }
-            .navigationTitle(isNew ? "Новая запись" : draft.title)
+            .navigationTitle(isNew ? "Новая запись" : "Запись")
             .navigationBarTitleDisplayMode(.inline)
+            .scrollDismissesKeyboard(.interactively)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Отмена") { dismiss() }
+                    Button("Отмена") {
+                        if hasChanges { confirmDiscard = true } else { dismiss() }
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Сохранить", action: save)
                         .disabled(result.title.isEmpty)
+                        .accessibilityIdentifier("item.save")
                 }
             }
             .sheet(isPresented: $showGenerator) {
-                GeneratorSheet { draft.password = $0 }
+                GeneratorSheet(onUse: { draft.password = $0 })
             }
             .confirmationDialog("Удалить запись?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Удалить", role: .destructive, action: delete)
             }
+            .confirmationDialog("Закрыть без сохранения?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+                Button("Сбросить изменения", role: .destructive) { dismiss() }
+                Button("Продолжить редактирование", role: .cancel) {}
+            }
             .messageAlert($alertText)
+        }
+        .interactiveDismissDisabled(hasChanges)
+        .onChange(of: phase) { _, phase in
+            if phase != .active { showSeed = false }
+        }
+        .coveredWhenInactive()
+    }
+
+    private var identity: some View {
+        Section {
+            HStack(spacing: 10) {
+                TypeIcon(type: draft.itemType)
+                TextField("Название", text: $draft.title)
+                    .font(.headline)
+                    .accessibilityIdentifier("item.title")
+                Button {
+                    draft.favorite.toggle()
+                } label: {
+                    Image(systemName: draft.favorite ? "star.fill" : "star")
+                        .font(.title3)
+                        .foregroundStyle(draft.favorite ? Color.orange : Color.secondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(draft.favorite ? "Убрать из избранного" : "Добавить в избранное")
+                .accessibilityIdentifier("item.favorite")
+            }
+            Picker("Тип записи", selection: $draft.itemType) {
+                ForEach(VaultItemType.allCases) { type in
+                    Label(type.title, systemImage: type.icon).tag(type)
+                }
+            }
+            .accessibilityIdentifier("item.type")
+        } footer: {
+            if !isNew && initial.itemType != draft.itemType {
+                Text("При смене типа поля, которых нет в новой форме, будут удалены после сохранения.")
+            }
         }
     }
 
     private var loginSection: some View {
-        Section("Данные для входа") {
+        Section(draft.itemType == .paymentCard ? "Данные карты" : "Данные для входа") {
             TextField(draft.itemType.fieldNames.login, text: $draft.username.orEmpty)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
+                .keyboardType(draft.itemType == .paymentCard ? .numberPad : .default)
+                .privacySensitive()
+                .accessibilityIdentifier("item.username")
             SecretField(title: draft.itemType.fieldNames.secret, text: $draft.password.orEmpty,
-                        clipboardSeconds: vault.data.settings.clipboardClearSeconds)
-            Button("Сгенерировать пароль", systemImage: "dice") { showGenerator = true }
+                        clipboardSeconds: clipboardSeconds)
             if draft.itemType == .password {
+                Button("Сгенерировать пароль", systemImage: "dice") { showGenerator = true }
+                    .accessibilityIdentifier("item.generate")
                 TextField("Сайт", text: $draft.url.orEmpty)
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
             }
         }
     }
@@ -132,44 +190,46 @@ struct ItemDetailView: View {
         }
 
         Section {
+            HStack {
+                Button(showSeed ? "Скрыть фразу" : "Показать или ввести", systemImage: showSeed ? "eye.slash" : "eye") {
+                    showSeed.toggle()
+                }
+                .buttonStyle(.borderless)
+                Spacer()
+                CopySecretButton(title: "Seed-фраза", value: seedText, seconds: clipboardSeconds)
+            }
             if showSeed {
-                TextEditor(text: $seedText)
+                TextField("Слова через пробел", text: $seedText, axis: .vertical)
                     .font(.body.monospaced())
-                    .frame(minHeight: 100)
+                    .lineLimit(4...12)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-            } else {
-                Button("Показать seed-фразу", systemImage: "eye") { showSeed = true }
+                    .privacySensitive()
             }
         } header: {
             Text("Seed-фраза")
         } footer: {
-            Text("Слова через пробел. Сейчас: \(result.cryptoData?.words.count ?? 0)")
+            Text("Количество слов — \(result.cryptoData?.filledWords.count ?? 0)")
         }
 
         Section("Ключи") {
-            SecretField(title: "Приватный ключ", text: $wallet.privateKey.orEmpty,
-                        clipboardSeconds: vault.data.settings.clipboardClearSeconds)
-            SecretField(title: "Дополнительная фраза", text: $wallet.passphrase.orEmpty,
-                        clipboardSeconds: vault.data.settings.clipboardClearSeconds)
+            SecretField(title: "Приватный ключ", text: $wallet.privateKey.orEmpty, clipboardSeconds: clipboardSeconds)
+            SecretField(title: "Дополнительная фраза", text: $wallet.passphrase.orEmpty, clipboardSeconds: clipboardSeconds)
         }
     }
 
     private func save() {
         do {
             try vault.save(result)
+            if isNew { onCreate?() }
             dismiss()
-        } catch {
-            alertText = error.localizedDescription
-        }
+        } catch { alertText = error.localizedDescription }
     }
 
     private func delete() {
         do {
             try vault.delete(id: draft.id)
             dismiss()
-        } catch {
-            alertText = error.localizedDescription
-        }
+        } catch { alertText = error.localizedDescription }
     }
 }

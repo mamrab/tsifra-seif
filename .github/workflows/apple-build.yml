@@ -16,8 +16,18 @@ jobs:
   # Native iPhone App Build (.ipa)
   # =========================================================================
   build-iphone:
-    name: Build iPhone App (.ipa)
-    runs-on: xcode-27
+    name: iPhone · SDK ${{ matrix.sdk }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: xcode-27
+            sdk: 27
+            artifact: TsifraSafe-iPhone-IPA
+          - runner: macos-26
+            sdk: 26
+            artifact: TsifraSafe-Compatibility-SDK26
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
 
     steps:
@@ -27,7 +37,14 @@ jobs:
       - name: Verify Xcode and iOS SDK
         run: |
           xcodebuild -version
-          xcrun --sdk iphoneos --show-sdk-version | grep '^27\.'
+          xcrun --sdk iphoneos --show-sdk-version | grep '^${{ matrix.sdk }}\.'
+
+      - name: Check vault filters and password generator
+        run: |
+          swiftc ios/TsifraSafe/Models/VaultItem.swift \
+            ios/TsifraSafe/Services/PasswordGenerator.swift \
+            ios/Checks/VaultChecks.swift -o "$RUNNER_TEMP/VaultChecks"
+          "$RUNNER_TEMP/VaultChecks"
 
       - name: Build Xcode iPhone Target (.app)
         run: |
@@ -61,6 +78,6 @@ jobs:
       - name: Upload iPhone .ipa Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TsifraSafe-iPhone-IPA
+          name: ${{ matrix.artifact }}
           path: build-output/TsifraSafe-iPhone.ipa
           retention-days: 14
