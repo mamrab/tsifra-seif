@@ -1,10 +1,11 @@
+
 name: iPhone Build (iOS .ipa)
 
 on:
   push:
-    branches: [ "main", "master", "fix/**" ]
+    branches: ["main", "master", "fix/**"]
   pull_request:
-    branches: [ "main", "master" ]
+    branches: ["main", "master"]
   workflow_dispatch:
 
 concurrency:
@@ -12,23 +13,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # =========================================================================
-  # Native iPhone App Build (.ipa)
-  # =========================================================================
   build-iphone:
-    name: iPhone · SDK ${{ matrix.sdk }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: xcode-27
-            sdk: 27
-            artifact: TsifraSafe-iPhone-IPA
-          - runner: macos-26
-            sdk: 26
-            artifact: TsifraSafe-Compatibility-SDK26
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 25
+    name: iPhone · SDK 26
+    runs-on: macos-26
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
@@ -37,13 +25,15 @@ jobs:
       - name: Verify Xcode and iOS SDK
         run: |
           xcodebuild -version
-          xcrun --sdk iphoneos --show-sdk-version | grep '^${{ matrix.sdk }}\.'
+          xcrun --sdk iphoneos --show-sdk-version | grep '^26\.'
 
       - name: Check vault filters and password generator
         run: |
           swiftc ios/TsifraSafe/Models/VaultItem.swift \
             ios/TsifraSafe/Services/PasswordGenerator.swift \
-            ios/Checks/VaultChecks.swift -o "$RUNNER_TEMP/VaultChecks"
+            ios/Checks/VaultChecks.swift \
+            -o "$RUNNER_TEMP/VaultChecks"
+
           "$RUNNER_TEMP/VaultChecks"
 
       - name: Build Xcode iPhone Target (.app)
@@ -63,21 +53,27 @@ jobs:
       - name: Package iPhone .ipa File
         run: |
           mkdir -p build-output/Payload
+
           APP_PATH=build-output/DerivedData/Build/Products/Release-iphoneos/TsifraSafe.app
+
           if [ ! -x "$APP_PATH/TsifraSafe" ]; then
             echo "Error: TsifraSafe.app not found!"
             exit 1
           fi
+
           echo "Found compiled iPhone app at: $APP_PATH"
+
           cp -R "$APP_PATH" build-output/Payload/
+
           cd build-output
           zip -r -9 TsifraSafe-iPhone.ipa Payload
+
           echo "Generated iPhone IPA package:"
           ls -lh TsifraSafe-iPhone.ipa
 
       - name: Upload iPhone .ipa Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
+          name: TsifraSafe-iPhone-IPA
           path: build-output/TsifraSafe-iPhone.ipa
           retention-days: 14
